@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PWA Revenue – Calculation Flow</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: #1e293b;
+    background: #ffffff;
+  }
+  .page {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 32px 32px 220px 32px;
+  }
+  h1 {
+    font-size: 22px;
+    font-weight: 600;
+    margin: 0 0 4px 0;
+    letter-spacing: -0.2px;
+  }
+  .subtitle {
+    color: #64748b;
+    font-size: 13px;
+    margin-bottom: 28px;
+  }
+
+  .diagram {
+    position: relative;
+  }
+
+  .col-headers {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 60px;
+    margin-bottom: 6px;
+  }
+  .col-header {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+    color: #94a3b8;
+    text-align: center;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed #e2e8f0;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 60px;
+    position: relative;
+    z-index: 2;
+  }
+
+  .node {
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 10px 14px;
+    cursor: pointer;
+    transition: opacity 180ms, box-shadow 180ms, transform 120ms;
+    position: relative;
+    z-index: 2;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    min-height: 54px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .node:hover { transform: translateY(-1px); box-shadow: 0 3px 6px rgba(15, 23, 42, 0.08); }
+  .node .lbl {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .node .unit {
+    font-size: 11px;
+    color: #64748b;
+    margin-top: 3px;
+    font-weight: 500;
+  }
+  .node.span { grid-column: 1 / -1; max-width: 520px; justify-self: center; text-align: center; align-items: center; }
+
+  .node.input { background: #f8fafc; border-color: #cbd5e1; }
+  .node.calc  { background: #eff6ff; border-color: #93c5fd; }
+  .node.flag  { background: #fffbeb; border-color: #fcd34d; }
+  .node.output{ background: #f0fdf4; border-color: #86efac; }
+
+  /* highlight states */
+  .node.dim { opacity: 0.18; }
+  .node.hl  { box-shadow: 0 0 0 2px #3b82f6, 0 4px 10px rgba(59,130,246,0.18); }
+
+  svg.connectors {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    pointer-events: none;
+    overflow: visible;
+  }
+  svg.connectors polyline {
+    fill: none;
+    stroke: #cbd5e1;
+    stroke-width: 1.5;
+    transition: stroke 180ms, stroke-width 180ms, opacity 180ms;
+  }
+  svg.connectors polyline.hl  { stroke: #3b82f6; stroke-width: 2.2; }
+  svg.connectors polyline.dim { opacity: 0.15; }
+
+  /* row labels for the flag band */
+  .flag-row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    margin-top: 4px;
+  }
+
+  .legend {
+    display: flex;
+    gap: 18px;
+    margin-top: 28px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: #475569;
+  }
+  .legend .swatch {
+    display: inline-block;
+    width: 14px; height: 14px;
+    border-radius: 4px;
+    border: 1px solid;
+    margin-right: 6px;
+    vertical-align: -3px;
+  }
+  .legend .s-input { background: #f8fafc; border-color: #cbd5e1; }
+  .legend .s-calc  { background: #eff6ff; border-color: #93c5fd; }
+  .legend .s-flag  { background: #fffbeb; border-color: #fcd34d; }
+  .legend .s-out   { background: #f0fdf4; border-color: #86efac; }
+
+  .info-panel {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    background: #ffffff;
+    border-top: 1px solid #e2e8f0;
+    box-shadow: 0 -4px 20px rgba(15, 23, 42, 0.06);
+    padding: 18px 32px 22px 32px;
+    transform: translateY(100%);
+    transition: transform 220ms ease;
+    z-index: 50;
+  }
+  .info-panel.visible { transform: translateY(0); }
+  .info-inner { max-width: 1180px; margin: 0 auto; position: relative; }
+  .info-panel h3 {
+    margin: 0 0 4px 0;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .info-panel .meta { font-size: 12px; color: #64748b; margin-bottom: 10px; }
+  .info-panel .detail { font-size: 13px; line-height: 1.5; color: #334155; max-width: 880px; }
+  .info-panel .formula {
+    font-family: "Consolas", "Menlo", monospace;
+    font-size: 12.5px;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 8px 12px;
+    margin-top: 10px;
+    color: #0f172a;
+    overflow-x: auto;
+    white-space: pre;
+  }
+  .info-panel .source {
+    font-size: 11.5px;
+    color: #64748b;
+    margin-top: 10px;
+    font-style: italic;
+  }
+  .close-btn {
+    position: absolute;
+    top: -2px; right: 0;
+    border: none;
+    background: transparent;
+    font-size: 20px;
+    color: #94a3b8;
+    cursor: pointer;
+    padding: 4px 10px;
+    line-height: 1;
+  }
+  .close-btn:hover { color: #1e293b; }
+
+  .hint {
+    font-size: 11.5px;
+    color: #94a3b8;
+    margin-top: 14px;
+    text-align: center;
+    font-style: italic;
+  }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <h1>PWA Revenue – Calculation Flow</h1>
+  <div class="subtitle">Private Wire Agreement revenue stream on the Ops sheet. Click any node to trace the calculation chain.</div>
+
+  <div class="diagram">
+    <div class="col-headers">
+      <div class="col-header">Volume side&nbsp;·&nbsp;MWh</div>
+      <div class="col-header">Price side&nbsp;·&nbsp;$/MWh</div>
+    </div>
+
+    <div class="grid" id="grid">
+
+      <!-- Volume inputs -->
+      <div class="node input" id="agreed_ann_generation_1"
+           data-deps=""
+           data-label="Agreed annual generation"
+           data-detail="Annual MWh contractually agreed to be sold under the PWA. Sized below total plant output so that gate fee waste throughput remains the dominant utilisation driver."
+           data-formula="input agreed_ann_generation_1 = [150000]"
+           data-source="InpC.rhub · h_pwa_revenue input · 150,000 MWh p.a.">
+        <div class="lbl">Agreed annual generation</div>
+        <div class="unit">MWh p.a.</div>
+      </div>
+
+      <!-- Price inputs -->
+      <div class="node input" id="prc_uplft_real_1"
+           data-deps=""
+           data-label="PWA price uplift (real)"
+           data-detail="Real-terms $/MWh price uplift earned on every MWh sold under the PWA, on top of the underlying grid sales rate. Indexed by CPI in nominal terms via the escalation factor."
+           data-formula="input prc_uplft_real_1 = [50]"
+           data-source="InpC.rhub · h_pwa_revenue input · $50/MWh real">
+        <div class="lbl">PWA price uplift (real)</div>
+        <div class="unit">$/MWh</div>
+      </div>
+
+      <div class="node input" id="num_prds_yr"
+           data-deps=""
+           data-label="Periods per year"
+           data-detail="Number of model periods in a calendar year. Used to convert annual figures into per-period figures."
+           data-formula="input num_prds_yr = [4]"
+           data-source="InpC.rhub · timing input · 4 quarters per year">
+        <div class="lbl">Periods per year</div>
+        <div class="unit">periods</div>
+      </div>
+
+      <div class="node calc" id="fct"
+           data-deps=""
+           data-label="CPI escalation factor"
+           data-detail="Cumulative CPI escalation factor applied to all real-terms revenue and cost rates. Compounds annually from financial close."
+           data-formula="calc[n] fct = (1+{{cpi_rt_1}})^INT(YEARFRAC({{fin_close_dt_2}},{{end[n]}}))"
+           data-source="Esc.rhub · h_escalation · CPI escalator">
+        <div class="lbl">CPI escalation factor</div>
+        <div class="unit">factor</div>
+      </div>
+
+      <div class="node calc" id="mos_mdl_prd"
+           data-deps=""
+           data-label="Months per model period"
+           data-detail="Number of months in the current model period. Used to pro-rate annualised inputs across the period."
+           data-formula="calc[n] mos_mdl_prd = ({{mo_flag[n]}}*1)+{{length_op_prd}}*{{primary_tmln_flag[n]}}"
+           data-source="Time.rhub · h_timeline">
+        <div class="lbl">Months per model period</div>
+        <div class="unit">months</div>
+      </div>
+
+      <div class="node input" id="units_thousand"
+           data-deps=""
+           data-label="Units in a thousand"
+           data-detail="Divisor (1,000) used to scale dollar figures into $ 000s for presentation on the Ops sheet."
+           data-formula="input units_thousand = [1000]"
+           data-source="InpC.rhub · units input">
+        <div class="lbl">Units in a thousand</div>
+        <div class="unit">units</div>
+      </div>
+
+      <div class="node input" id="length_op_prd"
+           data-deps=""
+           data-label="Length of operating period"
+           data-detail="Length in months of one operating-phase model period. Used both to pro-rate quarterly inputs and to normalise the agreed-generation calc."
+           data-formula="input length_op_prd = [3]"
+           data-source="InpC.rhub · timing input · 3 months per quarter">
+        <div class="lbl">Length of operating period</div>
+        <div class="unit">months</div>
+      </div>
+
+      <!-- Spacer so right column lines up -->
+      <div></div>
+
+      <!-- Net generation (volume-side calc) -->
+      <div class="node calc" id="net_generation"
+           data-deps=""
+           data-label="Net generation"
+           data-detail="Total MWh generated by the plant in the period after availability and ramp-up. The PWA only takes the lesser of this and the agreed slice."
+           data-formula="calc[n] net_generation = {{plnt_net_capacity_1}}*{{plnt_avail_1}}*{{hours_in_period[n]}}*{{hrampup.fct[n]}}"
+           data-source="Ops.rhub · h_generation">
+        <div class="lbl">Net generation</div>
+        <div class="unit">MWh</div>
+      </div>
+
+      <div></div>
+
+      <!-- Volume-side derived calc -->
+      <div class="node calc" id="agreed_generation_prd"
+           data-deps="agreed_ann_generation_1,num_prds_yr,mos_mdl_prd,length_op_prd"
+           data-label="PWA agreed generation per period"
+           data-detail="Annual contracted MWh prorated into the model period, scaled by the period&apos;s share of a standard operating-period length."
+           data-formula="calc[n] agreed_generation_prd = {{agreed_ann_generation_1}}/{{num_prds_yr}}*{{mos_mdl_prd[n]}}/{{length_op_prd}}"
+           data-source="Ops.rhub · h_pwa_revenue">
+        <div class="lbl">PWA agreed generation per period</div>
+        <div class="unit">MWh</div>
+      </div>
+
+      <div></div>
+
+      <!-- Flag row spanning both columns -->
+      <div class="flag-row">
+        <div class="node flag" id="op_prd_flag"
+             data-deps=""
+             data-label="Operating period flag"
+             data-detail="1 during the operating phase, 0 otherwise. Gates revenue so it only accrues post-COD."
+             data-formula="calc[n] op_prd_flag = {{op_prd_flag[n-1]}}+{{frst_op_prd_flag[n]}}-{{lst_op_prd_flag[n-1]}}"
+             data-source="Time.rhub · h_op_prd_flag">
+          <div class="lbl">Operating period flag</div>
+          <div class="unit">flag · 0 / 1</div>
+        </div>
+        <div class="node flag" id="pwa_term_flag"
+             data-deps=""
+             data-label="PWA term flag"
+             data-detail="1 only while the PWA contract is in force. Switches off when the PWA term ends, even if the plant is still operating."
+             data-formula="calc[n] pwa_term_flag = {{pwa_term_flag[n-1]}}+{{frst_op_prd_flag[n]}}-{{hpwatermflag.end[n-1]}}"
+             data-source="Time.rhub · h_pwa_term_flag">
+          <div class="lbl">PWA term flag</div>
+          <div class="unit">flag · 0 / 1</div>
+        </div>
+        <div class="node input" id="switch_0_off_1"
+             data-deps=""
+             data-label="PWA on/off switch"
+             data-detail="Master scenario switch. Set to 0 to turn the PWA off entirely; set to 1 to enable it."
+             data-formula="input switch_0_off_1 = [1]"
+             data-source="InpC.rhub · scenario switch">
+          <div class="lbl">PWA on/off switch</div>
+          <div class="unit">flag · 0 / 1</div>
+        </div>
+      </div>
+
+      <!-- Generation sold (spanning) -->
+      <div class="node calc span" id="generation_sold"
+           data-deps="agreed_generation_prd,net_generation,op_prd_flag,pwa_term_flag,switch_0_off_1"
+           data-label="PWA generation sold"
+           data-detail="The volume actually delivered under the PWA in the period. Capped at whichever is lower — the agreed slice or what the plant actually generates — and zeroed outside the operating phase, outside the PWA term, or when the PWA scenario switch is off."
+           data-formula="calc[n] generation_sold =
+  MIN({{agreed_generation_prd[n]}}, {{net_generation[n]}})
+  * {{op_prd_flag[n]}}
+  * {{pwa_term_flag[n]}}
+  * {{switch_0_off_1}}"
+           data-source="Ops.rhub · h_pwa_revenue">
+        <div class="lbl">PWA generation sold</div>
+        <div class="unit">MWh · capped at MIN(agreed, net) and gated by flags</div>
+      </div>
+
+      <!-- PWA revenue (spanning, output) -->
+      <div class="node output span" id="pwa_revenue"
+           data-deps="generation_sold,prc_uplft_real_1,fct,units_thousand"
+           data-label="PWA revenue"
+           data-detail="MWh sold × real-terms uplift × CPI escalator, expressed in $ 000s. Feeds into the Ops sheet&apos;s total revenue line alongside gate fees, grid sales, embedded benefits and recovered materials."
+           data-formula="calc[n] pwa_revenue = {{generation_sold[n]}} * {{prc_uplft_real_1}} * {{fct[n]}} / {{units_thousand}}"
+           data-source="Ops.rhub · h_pwa_revenue">
+        <div class="lbl">PWA revenue</div>
+        <div class="unit">$ 000s</div>
+      </div>
+
+      <!-- Total revenue -->
+      <div class="node output span" id="revenue"
+           data-deps="pwa_revenue"
+           data-label="Total revenue"
+           data-detail="Sum of all five revenue streams: gate fees, net grid sales, embedded benefits, recovered materials and PWA revenue. PWA revenue contributes ~$148k cumulative across the model horizon at current inputs."
+           data-formula="calc[n] revenue = SUM(gf, net_grdsls, embbnft, recmtl, pwa_revenue)"
+           data-source="Ops.rhub · h_total_revenue">
+        <div class="lbl">Total revenue</div>
+        <div class="unit">$ 000s · feeds Income Statement</div>
+      </div>
+
+    </div>
+
+    <svg class="connectors" id="svg">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5"
+                markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#cbd5e1"></path>
+        </marker>
+        <marker id="arrow-hl" viewBox="0 0 10 10" refX="9" refY="5"
+                markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#3b82f6"></path>
+        </marker>
+      </defs>
+    </svg>
+  </div>
+
+  <div class="legend">
+    <div><span class="swatch s-input"></span>Input</div>
+    <div><span class="swatch s-calc"></span>Calculation</div>
+    <div><span class="swatch s-flag"></span>Flag / switch</div>
+    <div><span class="swatch s-out"></span>Output / revenue</div>
+  </div>
+
+  <div class="hint">Click any node to highlight its full calculation chain · click again or press Esc to clear</div>
+</div>
+
+<div class="info-panel" id="info-panel">
+  <div class="info-inner">
+    <button class="close-btn" id="close-btn" aria-label="Close">×</button>
+    <h3 id="ip-title">—</h3>
+    <div class="meta" id="ip-meta">—</div>
+    <div class="detail" id="ip-detail">—</div>
+    <div class="formula" id="ip-formula"></div>
+    <div class="source" id="ip-source"></div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const grid = document.getElementById('grid');
+  const svg  = document.getElementById('svg');
+  const nodes = Array.from(document.querySelectorAll('.node'));
+  const nodeById = {};
+  nodes.forEach(n => nodeById[n.id] = n);
+
+  // Build dependency graph
+  const deps = {};
+  const dependents = {};
+  nodes.forEach(n => {
+    const d = (n.dataset.deps || '').split(',').map(s => s.trim()).filter(Boolean);
+    deps[n.id] = d;
+    d.forEach(p => {
+      if (!dependents[p]) dependents[p] = [];
+      dependents[p].push(n.id);
+    });
+  });
+
+  // Build edges = (sourceId -> targetId) where source is a precedent
+  const edges = [];
+  nodes.forEach(n => {
+    deps[n.id].forEach(src => edges.push({ src, tgt: n.id }));
+  });
+
+  function drawConnectors() {
+    // Clear existing polylines
+    Array.from(svg.querySelectorAll('polyline')).forEach(el => el.remove());
+    const gridRect = grid.getBoundingClientRect();
+    svg.setAttribute('width', gridRect.width);
+    svg.setAttribute('height', gridRect.height);
+    svg.style.height = gridRect.height + 'px';
+
+    edges.forEach(({ src, tgt }) => {
+      const a = nodeById[src], b = nodeById[tgt];
+      if (!a || !b) return;
+      const ar = a.getBoundingClientRect();
+      const br = b.getBoundingClientRect();
+      const x1 = ar.left + ar.width / 2 - gridRect.left;
+      const y1 = ar.bottom - gridRect.top;
+      const x2 = br.left + br.width / 2 - gridRect.left;
+      const y2 = br.top - gridRect.top;
+
+      let pts;
+      if (Math.abs(x1 - x2) < 1) {
+        pts = `${x1},${y1} ${x2},${y2}`;
+      } else {
+        const my = y1 + (y2 - y1) / 2;
+        pts = `${x1},${y1} ${x1},${my} ${x2},${my} ${x2},${y2}`;
+      }
+      const pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      pl.setAttribute('points', pts);
+      pl.setAttribute('marker-end', 'url(#arrow)');
+      pl.dataset.src = src;
+      pl.dataset.tgt = tgt;
+      svg.appendChild(pl);
+    });
+  }
+
+  drawConnectors();
+  window.addEventListener('resize', drawConnectors);
+
+  // Walk chain
+  function chainOf(id) {
+    const inSet = new Set();
+    function up(x) {
+      if (inSet.has(x)) return;
+      inSet.add(x);
+      (deps[x] || []).forEach(up);
+    }
+    function down(x) {
+      if (!inSet.has(x)) inSet.add(x);
+      (dependents[x] || []).forEach(y => {
+        if (!inSet.has(y)) {
+          inSet.add(y);
+          down(y);
+        }
+      });
+    }
+    up(id);
+    down(id);
+    return inSet;
+  }
+
+  let activeId = null;
+
+  function clearHighlight() {
+    nodes.forEach(n => n.classList.remove('hl', 'dim'));
+    Array.from(svg.querySelectorAll('polyline')).forEach(p => p.classList.remove('hl', 'dim'));
+    Array.from(svg.querySelectorAll('polyline')).forEach(p => p.setAttribute('marker-end', 'url(#arrow)'));
+    activeId = null;
+  }
+
+  function highlight(id) {
+    const set = chainOf(id);
+    nodes.forEach(n => {
+      if (set.has(n.id)) {
+        n.classList.add('hl');
+        n.classList.remove('dim');
+      } else {
+        n.classList.remove('hl');
+        n.classList.add('dim');
+      }
+    });
+    Array.from(svg.querySelectorAll('polyline')).forEach(p => {
+      if (set.has(p.dataset.src) && set.has(p.dataset.tgt)) {
+        p.classList.add('hl');
+        p.classList.remove('dim');
+        p.setAttribute('marker-end', 'url(#arrow-hl)');
+      } else {
+        p.classList.add('dim');
+        p.classList.remove('hl');
+        p.setAttribute('marker-end', 'url(#arrow)');
+      }
+    });
+    activeId = id;
+  }
+
+  // Info panel
+  const panel = document.getElementById('info-panel');
+  const ipTitle = document.getElementById('ip-title');
+  const ipMeta = document.getElementById('ip-meta');
+  const ipDetail = document.getElementById('ip-detail');
+  const ipFormula = document.getElementById('ip-formula');
+  const ipSource = document.getElementById('ip-source');
+
+  function showInfo(node) {
+    ipTitle.textContent = node.dataset.label || node.id;
+    const unitEl = node.querySelector('.unit');
+    ipMeta.textContent = unitEl ? unitEl.textContent : '';
+    ipDetail.textContent = node.dataset.detail || '';
+    ipFormula.textContent = node.dataset.formula || '';
+    ipSource.textContent = 'Source: ' + (node.dataset.source || '—');
+    panel.classList.add('visible');
+  }
+  function hideInfo() { panel.classList.remove('visible'); }
+
+  document.getElementById('close-btn').addEventListener('click', () => {
+    hideInfo();
+    clearHighlight();
+  });
+
+  nodes.forEach(n => {
+    n.addEventListener('click', e => {
+      e.stopPropagation();
+      if (activeId === n.id) {
+        clearHighlight();
+        hideInfo();
+      } else {
+        highlight(n.id);
+        showInfo(n);
+      }
+    });
+  });
+
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.node') && !e.target.closest('.info-panel')) {
+      clearHighlight();
+      hideInfo();
+    }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      clearHighlight();
+      hideInfo();
+    }
+  });
+
+  // Redraw connectors after fonts/layout settle
+  setTimeout(drawConnectors, 50);
+  setTimeout(drawConnectors, 300);
+})();
+</script>
+
+</body>
+</html>
